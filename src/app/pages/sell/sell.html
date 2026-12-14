@@ -1,0 +1,141 @@
+<div class="page">
+  <aside
+    class="side"
+    style="flex-basis: 260px; max-width: 340px; gap: 10px"
+    aria-label="可上架的零件"
+  >
+    <h2 style="font-size: 16px">{{ store.mySection().name }}的零件</h2>
+    <span class="small muted">只能上架自己 Section 名下、還沒被領用的零件。</span>
+    <div class="stack">
+      <label for="sq">搜尋料號、品名或零件編號</label>
+      <input id="sq" type="text" [value]="search()" (input)="search.set(value($event))" />
+    </div>
+    <div class="stack">
+      @for (p of parts(); track p.serial) {
+        <button
+          type="button"
+          class="pick"
+          [class.on]="p.serial === part()?.serial"
+          (click)="pick(p.serial)"
+        >
+          <span
+            ><b>{{ p.name }}</b
+            ><span class="sub"
+              >料號 {{ p.partNumber }}・{{ conditionLabel[p.condition] }}</span
+            ></span
+          >
+          <span class="small muted" style="white-space: nowrap">{{ p.serial }}</span>
+        </button>
+      } @empty {
+        <span class="small muted">沒有可以上架的零件。</span>
+      }
+    </div>
+  </aside>
+
+  @if (part(); as p) {
+    <main class="main card" style="gap: 16px">
+      <div>
+        <h2 style="font-size: 20px">上架 {{ p.name }}</h2>
+        <div class="muted" style="font-size: 13px">
+          料號 {{ p.partNumber }}・編號 {{ p.serial }}・{{ conditionLabel[p.condition] }}<br />
+          賣方 {{ store.myPath() }}
+        </div>
+      </div>
+
+      <div class="tint" style="padding: 10px 12px">
+        計價幣別 <b>{{ currencyName[currency()] }} {{ symbol[currency()] }}</b>
+        <span class="muted">（跟著 {{ store.myFab().name }}，不能更改）</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="stack">
+          <label for="start">起標價（{{ symbol[currency()] }}，可不填）</label>
+          <input
+            id="start"
+            type="text"
+            inputmode="decimal"
+            [value]="startText()"
+            (input)="startText.set(value($event))"
+          />
+        </div>
+        <div class="stack">
+          <label for="buy">直購價（{{ symbol[currency()] }}）</label>
+          <input
+            id="buy"
+            type="text"
+            inputmode="decimal"
+            [value]="buyoutText()"
+            (input)="buyoutText.set(value($event))"
+          />
+        </div>
+      </div>
+
+      <div class="stack">
+        <label for="memo">備註（給買方看）</label>
+        <textarea id="memo" rows="2" [value]="note()" (input)="note.set(value($event))"></textarea>
+      </div>
+
+      <ul class="tint stack" style="margin: 0; padding-left: 32px">
+        <li>上架不收保管費。</li>
+        <li>拍賣沒有期限，會一直在架上，直到賣出或你自己下架。</li>
+        <li>這個零件若被領用，拍賣會自動下架，並通知出價的 Section。</li>
+        <li>其他國家的 Section 看到的價格，會另外加上預估關稅。</li>
+      </ul>
+
+      @if (error(); as e) {
+        <div class="alert error" role="alert">{{ e }}</div>
+      }
+      <div class="row" style="gap: 10px">
+        <button
+          type="button"
+          class="btn primary"
+          style="min-height: 48px; padding: 0 28px; font-size: 16px"
+          (click)="submit()"
+        >
+          確認上架
+        </button>
+        <span class="muted" style="font-size: 13px">上架後可隨時改價或下架。</span>
+      </div>
+    </main>
+
+    <section class="panel num" style="max-width: 340px; gap: 12px" aria-label="行情參考">
+      <h2 style="font-size: 16px">同料號在各廠的行情</h2>
+      <span class="small muted"
+        >料號 {{ p.partNumber }} 目前在架 {{ market().length }} 件，以你們國家買方的角度換算</span
+      >
+      @for (v of market(); track v.listing.id) {
+        <div class="between">
+          <span
+            >{{ v.sellerFab.name }}<span class="sub">{{ v.part.serial }}</span></span
+          >
+          <app-landed-cost class="right" [cost]="v.buyoutCost" />
+        </div>
+      } @empty {
+        <span class="small muted">目前沒有同料號的零件在架。</span>
+      }
+      @if (cheapest()) {
+        <button type="button" class="btn" (click)="suggest()">
+          套用建議價（比最低含關稅總價低 2%）
+        </button>
+      }
+      @if (abroad().length) {
+        <div class="divider stack" style="gap: 8px">
+          <h3>你的直購價在其他國家的買方看來</h3>
+          @for (a of abroad(); track a.fab.id) {
+            <div class="between">
+              <span>{{ a.fab.name }}</span>
+              <span class="right"
+                >{{ a.cost.total | money: a.cost.buyerCurrency
+                }}<span class="sub">含關稅</span></span
+              >
+            </div>
+          }
+        </div>
+      }
+    </section>
+  } @else {
+    <main class="main card">
+      <p class="muted" style="margin: 0">你們 Section 目前沒有可以上架的零件。</p>
+    </main>
+  }
+</div>

@@ -1,0 +1,261 @@
+<div class="page">
+  <aside class="side" aria-label="搜尋條件">
+    <div class="stack">
+      <label for="pn">料號</label>
+      <input
+        id="pn"
+        type="text"
+        list="pn-list"
+        placeholder="例如 MFC-N2-500"
+        [value]="partNumber()"
+        (input)="partNumber.set(value($event))"
+      />
+      <datalist id="pn-list">
+        @for (p of store.partNumbers(); track p) {
+          <option [value]="p"></option>
+        }
+      </datalist>
+    </div>
+    <div class="stack">
+      <label for="q">品名或零件編號</label>
+      <input
+        id="q"
+        type="text"
+        placeholder="例如 幫浦 或 A21-004817"
+        [value]="query()"
+        (input)="query.set(value($event))"
+      />
+    </div>
+    <fieldset>
+      <legend>廠區</legend>
+      @for (fab of store.state().fabs; track fab.id) {
+        <label class="check">
+          <input
+            type="checkbox"
+            [id]="'fab-' + fab.id"
+            [checked]="fabs().has(fab.id)"
+            (change)="toggleFab(fab.id, checked($event))"
+          />
+          {{ fab.name }}
+        </label>
+      }
+    </fieldset>
+    <div class="stack">
+      <label for="cat">零件分類</label>
+      <select id="cat" [value]="category()" (change)="category.set($any(value($event)))">
+        <option value="">全部</option>
+        @for (c of categories; track c) {
+          <option [value]="c">{{ categoryLabel[c] }}</option>
+        }
+      </select>
+    </div>
+    <div class="stack">
+      <label for="cond">狀況</label>
+      <select id="cond" [value]="condition()" (change)="condition.set($any(value($event)))">
+        <option value="">不限</option>
+        @for (c of conditions; track c) {
+          <option [value]="c">{{ conditionLabel[c] }}</option>
+        }
+      </select>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="between row">
+      <div class="muted">
+        @if (partNumber().trim()) {
+          料號「{{ partNumber().trim() }}」
+        }
+        共
+        <b class="num" style="color: var(--text)">{{ results().length }}</b>
+        件在架。幣別跟著賣方的廠區；跨國的零件另外顯示加上預估關稅後的金額。
+      </div>
+      <div class="row">
+        <label for="sort">排序</label>
+        <select
+          id="sort"
+          style="width: auto"
+          [value]="sort()"
+          (change)="sort.set($any(value($event)))"
+        >
+          <option value="cost">含關稅總價由低到高</option>
+          <option value="newest">最新上架</option>
+          <option value="partNumber">料號</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="table-box">
+      <table class="t">
+        <thead>
+          <tr>
+            <th scope="col" style="width: 23%">零件</th>
+            <th scope="col" style="width: 14%">料號</th>
+            <th scope="col" style="width: 21%">賣方 Section</th>
+            <th scope="col" style="width: 9%">狀況</th>
+            <th scope="col" class="right" style="width: 14%">最高出價</th>
+            <th scope="col" class="right" style="width: 19%">直購價</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (v of results(); track v.listing.id) {
+            <tr
+              class="selectable"
+              [class.selected]="v.listing.id === selected()?.listing?.id"
+              (click)="select(v.listing.id)"
+            >
+              <th scope="row">
+                <button
+                  type="button"
+                  class="link"
+                  (click)="select(v.listing.id); $event.stopPropagation()"
+                >
+                  {{ v.part.name }}
+                </button>
+                <span class="sub">編號 {{ v.part.serial }}</span>
+              </th>
+              <td class="nowrap">{{ v.part.partNumber }}</td>
+              <td>
+                {{ v.sellerFab.name }}<span class="sub">{{ v.sellerDeptSection }}</span>
+              </td>
+              <td>{{ conditionLabel[v.part.condition] }}</td>
+              <td class="right">
+                @if (v.topBid) {
+                  {{ v.topBid.amount | money: v.listing.currency }}
+                } @else {
+                  <span class="muted">尚無出價</span>
+                }
+              </td>
+              <td class="right">
+                <app-landed-cost [cost]="v.buyoutCost" [strong]="true" [showDomestic]="true" />
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6" class="muted">沒有符合條件的零件。可以清空料號或勾選更多廠區。</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted" style="margin: 0">
+      拍賣沒有期限。零件一旦被賣方領用，就會自動從這裡下架。
+    </p>
+  </main>
+
+  <section class="panel" aria-label="零件詳情">
+    @if (message(); as m) {
+      <div class="alert" [class.ok]="m.ok" [class.error]="!m.ok" role="status">{{ m.text }}</div>
+    }
+    @if (selected(); as v) {
+      <div>
+        <h2>{{ v.part.name }}</h2>
+        <div class="muted" style="font-size: 13px">
+          料號 {{ v.part.partNumber }}・編號 {{ v.part.serial }}<br />
+          {{ conditionLabel[v.part.condition] }}・{{ categoryLabel[v.part.category] }}<br />
+          賣方 {{ v.sellerPath }}
+        </div>
+        @if (v.listing.note) {
+          <p style="margin: 8px 0 0; font-size: 13px">{{ v.listing.note }}</p>
+        }
+      </div>
+
+      <div class="grid-2" style="gap: 8px">
+        <div class="tint">
+          <div class="small muted">最高出價</div>
+          @if (v.topBid) {
+            <div class="big num">{{ v.topBid.amount | money: v.listing.currency }}</div>
+            @if (v.topBidCost?.crossBorder) {
+              <div class="small muted">
+                含關稅約 {{ v.topBidCost!.total | money: v.topBidCost!.buyerCurrency }}
+              </div>
+            }
+          } @else {
+            <div class="big muted">尚無</div>
+          }
+        </div>
+        <div class="tint">
+          <div class="small muted">直購價</div>
+          <div class="big num">{{ v.listing.buyoutPrice | money: v.listing.currency }}</div>
+          @if (v.buyoutCost.crossBorder) {
+            <div class="small muted">
+              含關稅約 {{ v.buyoutCost.total | money: v.buyoutCost.buyerCurrency }}
+            </div>
+          }
+        </div>
+      </div>
+
+      @if (isMine()) {
+        <div class="tint small">這是你們 Section 上架的零件，請到「我的上架與出價」管理。</div>
+      } @else {
+        <div class="stack">
+          <label for="bid"
+            >以 {{ store.mySection().name }} 名義出價（{{ symbol[v.listing.currency] }}，至少
+            {{ v.minimumBid | money: v.listing.currency }}）</label
+          >
+          <input
+            id="bid"
+            type="text"
+            inputmode="decimal"
+            [value]="bidText()"
+            (input)="bidText.set(value($event))"
+            (keydown.enter)="placeBid()"
+          />
+          @if (myTopBid()) {
+            <span class="small" style="color: var(--good-fg)">目前最高出價是你們的。</span>
+          }
+        </div>
+        <div class="row">
+          <button type="button" class="btn outline grow" (click)="placeBid()">出價</button>
+          <button type="button" class="btn primary grow" (click)="buyNow()">
+            直購 {{ v.listing.buyoutPrice | money: v.listing.currency }}
+          </button>
+        </div>
+        <p class="small muted" style="margin: 0">
+          出價沒有截止時間，由賣方決定何時接受。直購則立即成交。
+        </p>
+
+        @if (v.buyoutCost.crossBorder) {
+          <div class="tint stack num">
+            <h3>跨國直購的預估成本</h3>
+            <div class="between">
+              <span>直購價 {{ v.listing.buyoutPrice | money: v.listing.currency }}</span
+              ><span>{{ v.buyoutCost.converted | money: v.buyoutCost.buyerCurrency }}</span>
+            </div>
+            <div class="between">
+              <span
+                >預估關稅 {{ v.buyoutCost.rate | percent1 }}（{{ v.sellerFab.country }} →
+                {{ store.myFab().country }}）</span
+              ><span>{{ v.buyoutCost.duty | money: v.buyoutCost.buyerCurrency }}</span>
+            </div>
+            <div class="between divider" style="padding-top: 6px; border-color: var(--line-strong)">
+              <b>預估總成本</b><b>{{ v.buyoutCost.total | money: v.buyoutCost.buyerCurrency }}</b>
+            </div>
+            <div class="small muted">
+              關稅是估計值，成交仍以 {{ symbol[v.listing.currency] }} 計價。
+            </div>
+          </div>
+        }
+      }
+
+      <div class="divider stack num" style="gap: 8px">
+        <h3>同料號的其他在架零件</h3>
+        @for (o of samePartNumber(); track o.listing.id) {
+          <button type="button" class="other" (click)="select(o.listing.id)">
+            <span
+              >{{ o.sellerFab.name
+              }}<span class="sub"
+                >{{ o.part.serial }}・{{ conditionLabel[o.part.condition] }}</span
+              ></span
+            >
+            <app-landed-cost class="right" [cost]="o.buyoutCost" />
+          </button>
+        } @empty {
+          <span class="small muted">沒有其他同料號的零件在架。</span>
+        }
+      </div>
+    } @else {
+      <p class="muted" style="margin: 0">選一筆零件查看詳情。</p>
+    }
+  </section>
+</div>

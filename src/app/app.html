@@ -1,0 +1,36 @@
+<header class="top">
+  <h1>零件拍賣場</h1>
+  <div class="who">
+    <span class="small muted">登入身分 {{ store.currentUser().name }}・所屬 Section</span>
+    <strong>{{ store.myPath() }}</strong>
+  </div>
+  <div class="meta small muted">
+    我方幣別 {{ currencyLabel() }}（跟著 {{ store.myFab().name }}）・跨國預估關稅
+    {{ store.tariffs().defaultRate | percent1 }}<br />
+    參考匯率 {{ rateLine() }}
+  </div>
+  <div class="demo">
+    <label for="demo-user">切換示範帳號</label>
+    <select id="demo-user" [value]="store.currentUser().id" (change)="onSwitch($event)">
+      @for (u of store.users; track u.id) {
+        <option [value]="u.id">{{ u.name }}・{{ store.sectionPath(u.sectionId) }}</option>
+      }
+    </select>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="主要分頁">
+  <a routerLink="/browse" routerLinkActive="on">瀏覽</a>
+  <a routerLink="/sell" routerLinkActive="on">上架</a>
+  <a routerLink="/mine" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }"
+    >我的上架與出價</a
+  >
+  <a routerLink="/mine" fragment="notices">
+    通知
+    @if (store.unreadCount() > 0) {
+      <span class="badge">{{ store.unreadCount() }}</span>
+    }
+  </a>
+</nav>
+
+<router-outlet />
