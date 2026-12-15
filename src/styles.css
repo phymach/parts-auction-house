@@ -426,3 +426,15 @@ legend {
 .notice:not(.unread) .body {
   color: var(--muted);
 }
+
+.badge {
+  background: var(--badge);
+  color: #fff;
+  border-radius: 10px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.price-label {
+  margin-right: 4px;
+}

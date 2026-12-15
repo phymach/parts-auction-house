@@ -1,10 +1,10 @@
 <div class="page">
   <aside
     class="side"
-    style="flex-basis: 260px; max-width: 340px; gap: 10px"
+    style="flex-basis: 260px; max-width: 330px; gap: 10px"
     aria-label="可上架的零件"
   >
-    <h2 style="font-size: 16px">{{ store.mySection().name }}的零件</h2>
+    <h2 style="font-size: 16px">{{ sectionName() }}的零件</h2>
     <span class="small muted">只能上架自己 Section 名下、還沒被領用的零件。</span>
     <div class="stack">
       <label for="sq">搜尋料號、品名或零件編號</label>
@@ -24,7 +24,7 @@
               >料號 {{ p.partNumber }}・{{ conditionLabel[p.condition] }}</span
             ></span
           >
-          <span class="small muted" style="white-space: nowrap">{{ p.serial }}</span>
+          <span class="small muted nowrap">{{ p.serial }}</span>
         </button>
       } @empty {
         <span class="small muted">沒有可以上架的零件。</span>
@@ -33,55 +33,105 @@
   </aside>
 
   @if (part(); as p) {
-    <main class="main card" style="gap: 16px">
+    <main class="main card" style="gap: 18px">
       <div>
         <h2 style="font-size: 20px">上架 {{ p.name }}</h2>
         <div class="muted" style="font-size: 13px">
           料號 {{ p.partNumber }}・編號 {{ p.serial }}・{{ conditionLabel[p.condition] }}<br />
-          賣方 {{ store.myPath() }}
+          賣方 {{ store.session()?.sectionLabel }}・計價幣別 {{ currencyName[p.currency] }}
+          {{ symbol[p.currency] }}（跟著廠區，不能更改）
         </div>
       </div>
 
-      <div class="tint" style="padding: 10px 12px">
-        計價幣別 <b>{{ currencyName[currency()] }} {{ symbol[currency()] }}</b>
-        <span class="muted">（跟著 {{ store.myFab().name }}，不能更改）</span>
-      </div>
+      <section class="stack" style="gap: 12px">
+        <div class="row">
+          <span class="chip good">國內</span>
+          <h3 style="font-size: 15px">同資料庫的買方（{{ domesticFabs() }}）</h3>
+        </div>
+        <div class="grid-2">
+          <div class="stack">
+            <label for="start">起標價（{{ symbol[p.currency] }}，可不填）</label>
+            <input
+              id="start"
+              type="text"
+              inputmode="decimal"
+              [value]="startText()"
+              (input)="startText.set(value($event))"
+            />
+          </div>
+          <div class="stack">
+            <label for="buy">直購價（{{ symbol[p.currency] }}）</label>
+            <input
+              id="buy"
+              type="text"
+              inputmode="decimal"
+              [value]="buyoutText()"
+              (input)="buyoutText.set(value($event))"
+            />
+          </div>
+        </div>
+        <span class="small muted">國內買方可以競標或直購，畫面上會顯示折舊值供參考。</span>
+      </section>
 
-      <div class="grid-2">
-        <div class="stack">
-          <label for="start">起標價（{{ symbol[currency()] }}，可不填）</label>
-          <input
-            id="start"
-            type="text"
-            inputmode="decimal"
-            [value]="startText()"
-            (input)="startText.set(value($event))"
-          />
+      <section class="stack divider" style="gap: 12px; padding-top: 16px">
+        <div class="row">
+          <span class="chip warn">跨國</span>
+          <h3 style="font-size: 15px">其他資料庫的買方</h3>
         </div>
-        <div class="stack">
-          <label for="buy">直購價（{{ symbol[currency()] }}）</label>
-          <input
-            id="buy"
-            type="text"
-            inputmode="decimal"
-            [value]="buyoutText()"
-            (input)="buyoutText.set(value($event))"
-          />
+        <div class="grid-2" style="align-items: start">
+          <div class="tint stack num" style="gap: 2px">
+            <span class="small muted">目前折舊值（跨國買方看到的價格）</span>
+            <b style="font-size: 20px">{{ crossPreview()?.value | money: p.currency }}</b>
+            <span class="small muted">
+              取得成本 {{ p.basis.acquisitionCost | money: p.currency }}・{{
+                p.basis.acquiredAt.slice(0, 7)
+              }}
+              啟用・耐用 {{ p.basis.usefulLifeMonths / 12 }} 年
+            </span>
+          </div>
+          <div class="stack">
+            <label for="floor">最低可接受價格（{{ symbol[p.currency] }}）</label>
+            <input
+              id="floor"
+              type="text"
+              inputmode="decimal"
+              [value]="floorText()"
+              (input)="floorText.set(value($event))"
+            />
+            <span class="small muted">只存在本資料庫，不會告訴其他廠。不填就不開放跨國。</span>
+          </div>
         </div>
-      </div>
+        @switch (crossPreview()?.state) {
+          @case ('visible') {
+            <div class="alert ok">
+              <b>跨國看得到。</b>折舊值高於最低價。
+              @if (crossPreview()?.hiddenFrom; as m) {
+                依目前的公式，{{ m }} 起會低於最低價，屆時自動對跨國買方隱藏。
+              }
+            </div>
+          }
+          @case ('hidden') {
+            <div class="alert" style="background: var(--warn-bg); color: var(--warn-fg)">
+              <b>跨國看不到。</b>折舊值已經低於最低價，只有國內買方看得到。
+            </div>
+          }
+          @default {
+            <div class="tint small">沒有設定最低價：不開放跨國，只有國內買方看得到。</div>
+          }
+        }
+        <span class="small muted"
+          >跨國買方不能競標，只能以折舊價提出購買，由你們決定接受或拒絕。</span
+        >
+      </section>
 
       <div class="stack">
         <label for="memo">備註（給買方看）</label>
         <textarea id="memo" rows="2" [value]="note()" (input)="note.set(value($event))"></textarea>
       </div>
-
-      <ul class="tint stack" style="margin: 0; padding-left: 32px">
-        <li>上架不收保管費。</li>
-        <li>拍賣沒有期限，會一直在架上，直到賣出或你自己下架。</li>
-        <li>這個零件若被領用，拍賣會自動下架，並通知出價的 Section。</li>
-        <li>其他國家的 Section 看到的價格，會另外加上預估關稅。</li>
+      <ul class="tint stack" style="margin: 0; padding-left: 30px; font-size: 13px; gap: 4px">
+        <li>上架不收費用，拍賣沒有期限，直到賣出或你們自己下架。</li>
+        <li>零件若被領用，拍賣自動下架，並通知所有出價或提出購買的 Section。</li>
       </ul>
-
       @if (error(); as e) {
         <div class="alert error" role="alert">{{ e }}</div>
       }
@@ -90,48 +140,40 @@
           type="button"
           class="btn primary"
           style="min-height: 48px; padding: 0 28px; font-size: 16px"
+          [disabled]="busy()"
           (click)="submit()"
         >
           確認上架
         </button>
-        <span class="muted" style="font-size: 13px">上架後可隨時改價或下架。</span>
+        <span class="muted" style="font-size: 13px">上架後可隨時改價、改最低價或下架。</span>
       </div>
     </main>
 
-    <section class="panel num" style="max-width: 340px; gap: 12px" aria-label="行情參考">
-      <h2 style="font-size: 16px">同料號在各廠的行情</h2>
-      <span class="small muted"
-        >料號 {{ p.partNumber }} 目前在架 {{ market().length }} 件，以你們國家買方的角度換算</span
-      >
-      @for (v of market(); track v.listing.id) {
+    <section class="panel num" style="max-width: 330px; gap: 12px" aria-label="行情參考">
+      <h2 style="font-size: 16px">同料號的行情</h2>
+      <span class="small muted">料號 {{ p.partNumber }} 目前你們看得到的零件</span>
+      @for (d of market().domestic; track d.id) {
         <div class="between">
           <span
-            >{{ v.sellerFab.name }}<span class="sub">{{ v.part.serial }}</span></span
+            >{{ d.sellerFab.name }}・國內<span class="sub">{{ d.serial }}</span></span
           >
-          <app-landed-cost class="right" [cost]="v.buyoutCost" />
+          <span class="right"
+            >{{ d.buyoutPrice | money: d.currency }}<span class="sub">直購價</span></span
+          >
         </div>
-      } @empty {
+      }
+      @for (c of market().cross; track c.listingId) {
+        <div class="between">
+          <span
+            >{{ c.sellerFab.name }}・跨國<span class="sub">{{ c.serial }}</span></span
+          >
+          <app-landed-cost class="right" [cost]="c.cost" />
+        </div>
+      }
+      @if (!market().domestic.length && !market().cross.length) {
         <span class="small muted">目前沒有同料號的零件在架。</span>
       }
-      @if (cheapest()) {
-        <button type="button" class="btn" (click)="suggest()">
-          套用建議價（比最低含關稅總價低 2%）
-        </button>
-      }
-      @if (abroad().length) {
-        <div class="divider stack" style="gap: 8px">
-          <h3>你的直購價在其他國家的買方看來</h3>
-          @for (a of abroad(); track a.fab.id) {
-            <div class="between">
-              <span>{{ a.fab.name }}</span>
-              <span class="right"
-                >{{ a.cost.total | money: a.cost.buyerCurrency
-                }}<span class="sub">含關稅</span></span
-              >
-            </div>
-          }
-        </div>
-      }
+      <div class="tint small">跨國的價格是對方的折舊值，僅供比較。</div>
     </section>
   } @else {
     <main class="main card">

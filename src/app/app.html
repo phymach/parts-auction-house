@@ -1,36 +1,63 @@
 <header class="top">
   <h1>零件拍賣場</h1>
-  <div class="who">
-    <span class="small muted">登入身分 {{ store.currentUser().name }}・所屬 Section</span>
-    <strong>{{ store.myPath() }}</strong>
-  </div>
-  <div class="meta small muted">
-    我方幣別 {{ currencyLabel() }}（跟著 {{ store.myFab().name }}）・跨國預估關稅
-    {{ store.tariffs().defaultRate | percent1 }}<br />
-    參考匯率 {{ rateLine() }}
-  </div>
-  <div class="demo">
-    <label for="demo-user">切換示範帳號</label>
-    <select id="demo-user" [value]="store.currentUser().id" (change)="onSwitch($event)">
-      @for (u of store.users; track u.id) {
-        <option [value]="u.id">{{ u.name }}・{{ store.sectionPath(u.sectionId) }}</option>
-      }
-    </select>
-  </div>
+  @if (store.session(); as s) {
+    <div class="who">
+      <span class="small muted">登入身分 {{ s.user.name }}・所屬 Section</span>
+      <strong>{{ s.sectionLabel }}</strong>
+    </div>
+    <div class="who">
+      <span class="small muted">本節點資料庫</span>
+      <span>{{ databaseFabs() }}</span>
+    </div>
+    <div class="meta small muted">
+      同資料庫的廠區為國內交易，其他都是跨國交易・跨國預估關稅 {{ s.tariffs.defaultRate | percent1
+      }}<br />
+      我方幣別 {{ s.fab.currency }}・參考匯率 {{ rateLine() }}
+    </div>
+    <div class="demo">
+      <label for="demo-user">切換示範帳號（本資料庫的使用者）</label>
+      <select id="demo-user" (change)="onSwitch($event)">
+        @for (u of s.users; track u.id) {
+          <option [value]="u.id" [selected]="u.id === s.user.id">
+            {{ u.name }}・{{ u.label }}
+          </option>
+        }
+      </select>
+    </div>
+  }
 </header>
 
 <nav class="tabs" aria-label="主要分頁">
   <a routerLink="/browse" routerLinkActive="on">瀏覽</a>
   <a routerLink="/sell" routerLinkActive="on">上架</a>
-  <a routerLink="/mine" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }"
-    >我的上架與出價</a
-  >
-  <a routerLink="/mine" fragment="notices">
-    通知
+  <a routerLink="/mine" routerLinkActive="on">
+    我的上架與出價
     @if (store.unreadCount() > 0) {
-      <span class="badge">{{ store.unreadCount() }}</span>
+      <span class="badge" aria-label="未讀通知">{{ store.unreadCount() }}</span>
     }
   </a>
 </nav>
 
+@if (store.loadError(); as e) {
+  <div class="alert error banner" role="alert">{{ e }}</div>
+}
+
 <router-outlet />
+
+@if (store.session(); as s) {
+  <footer class="foot small muted">
+    <span>本節點 {{ s.nodeId }}・資料庫 {{ s.database.id.slice(0, 8) }}</span>
+    @for (p of siblings(); track p.nodeId) {
+      <span>・同資料庫的節點 {{ p.nodeId }}</span>
+    }
+    <span>・其他資料庫的節點：</span>
+    @for (p of peers(); track p.nodeId) {
+      <span class="peer" [class.down]="!!p.lastError" [title]="p.lastError ?? ''">
+        {{ p.nodeId }}
+        {{ p.lastError ? '無法連線' : p.lastOkAt ? '已同步 ' + (p.lastOkAt | when) : '尚未同步' }}
+      </span>
+    } @empty {
+      <span>沒有設定</span>
+    }
+  </footer>
+}

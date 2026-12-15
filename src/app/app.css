@@ -45,18 +45,30 @@
   font-weight: 700;
   border-bottom-color: var(--accent);
 }
-.badge {
-  background: var(--badge);
-  color: #fff;
-  border-radius: 10px;
-  padding: 1px 8px;
-  font-size: 12px;
-  font-weight: 700;
-}
 
 @media (max-width: 720px) {
   .meta {
     margin-left: 0;
     text-align: left;
   }
+}
+
+.banner {
+  margin: 12px 24px 0;
+}
+.foot {
+  padding: 8px 24px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.peer {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--good-bg);
+  color: var(--good-fg);
+}
+.peer.down {
+  background: var(--bad-bg);
+  color: var(--bad-fg);
 }

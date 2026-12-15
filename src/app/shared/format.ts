@@ -1,6 +1,6 @@
 import { Pipe, PipeTransform } from '@angular/core';
-import { CurrencyCode } from '../core/models';
-import { formatMoney } from '../core/money';
+import { CurrencyCode } from '../../../shared/models';
+import { formatMoney } from '../../../shared/money';
 
 @Pipe({ name: 'money' })
 export class MoneyPipe implements PipeTransform {

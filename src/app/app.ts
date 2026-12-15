@@ -1,27 +1,50 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, OnInit, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuctionStore } from './core/auction-store';
-import { CURRENCY_NAME, CURRENCY_SYMBOL } from './core/money';
-import { PercentPipe } from './shared/format';
+import { CURRENCY_SYMBOL } from '../../shared/money';
+import { PercentPipe, WhenPipe } from './shared/format';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, PercentPipe],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, PercentPipe, WhenPipe],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
-export class App {
+export class App implements OnInit {
   protected readonly store = inject(AuctionStore);
 
-  protected readonly currencyLabel = computed(() => {
-    const c = this.store.myFab().currency;
-    return `${CURRENCY_NAME[c]} ${CURRENCY_SYMBOL[c]}`;
-  });
+  protected readonly databaseFabs = computed(
+    () =>
+      this.store
+        .session()
+        ?.database.fabs.map((f) => f.name)
+        .join('、') ?? '',
+  );
 
   protected readonly rateLine = computed(() => {
-    const r = this.store.rates();
-    return `US$1 = NT$${r.USD}・¥100 = NT$${Math.round(r.JPY * 100)}・CN¥1 = NT$${r.CNY}`;
+    const s = this.store.session();
+    if (!s) return '';
+    const mine = s.fab.currency;
+    const others = (['TWD', 'USD', 'JPY'] as const).filter((c) => c !== mine);
+    return others
+      .map((c) => {
+        const unit = c === 'JPY' ? 100 : 1;
+        const value = (unit * s.rates[c]) / s.rates[mine];
+        return `${CURRENCY_SYMBOL[c]}${unit} = ${CURRENCY_SYMBOL[mine]}${Math.round(value * 100) / 100}`;
+      })
+      .join('・');
   });
+
+  protected readonly peers = computed(
+    () => this.store.session()?.peers.filter((p) => !p.sameDatabase) ?? [],
+  );
+  protected readonly siblings = computed(
+    () => this.store.session()?.peers.filter((p) => p.sameDatabase) ?? [],
+  );
+
+  ngOnInit(): void {
+    this.store.startPolling();
+  }
 
   protected onSwitch(event: Event): void {
     this.store.switchUser((event.target as HTMLSelectElement).value);

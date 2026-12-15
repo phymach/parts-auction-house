@@ -1,215 +1,128 @@
-import { Injectable, computed, signal } from '@angular/core';
-import * as engine from './auction-engine';
-import { AuctionError, AuctionState } from './auction-engine';
-import { Bid, Fab, Listing, Part, Section, User } from './models';
-import {
-  DEFAULT_RATES,
-  DEFAULT_TARIFFS,
-  ExchangeRates,
-  LandedCost,
-  TariffTable,
-  landedCost,
-} from './money';
-import { USERS, seedState } from './seed';
-
-/** A listing joined with everything the screens show about it. */
-export interface ListingView {
-  listing: Listing;
-  part: Part;
-  sellerFab: Fab;
-  sellerPath: string;
-  sellerDeptSection: string;
-  topBid?: Bid;
-  minimumBid: number;
-  /** The buyout price as it would cost the signed-in section. */
-  buyoutCost: LandedCost;
-  /** The top bid as it would cost the signed-in section, if there is one. */
-  topBidCost?: LandedCost;
-}
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import type {
+  ApiError,
+  CreateListingRequest,
+  ListingsResponse,
+  MineResponse,
+  SessionView,
+  UpdateListingRequest,
+} from '../../../shared/api';
+import { DemoUser } from './demo-user';
 
 export type Result = { ok: true } | { ok: false; message: string };
 
 /**
- * Holds the auction state in a signal and runs the engine's commands on it.
- * Data lives in memory only. To connect a real backend, replace `run` with HTTP calls.
+ * Everything the screens show, loaded from this node's own backend.
+ * The frontend never contacts another node: cross-border listings and offers go through our backend.
  */
 @Injectable({ providedIn: 'root' })
 export class AuctionStore {
-  readonly users = USERS;
-  readonly state = signal<AuctionState>(seedState());
-  readonly rates = signal<ExchangeRates>(DEFAULT_RATES);
-  readonly tariffs = signal<TariffTable>(DEFAULT_TARIFFS);
-  readonly currentUser = signal<User>(USERS[0]);
+  private readonly http = inject(HttpClient);
+  private readonly demoUser = inject(DemoUser);
+  private timer?: ReturnType<typeof setInterval>;
 
-  readonly mySectionId = computed(() => this.currentUser().sectionId);
-  readonly mySection = computed<Section>(() =>
-    engine.sectionById(this.state(), this.mySectionId()),
-  );
-  readonly myFab = computed<Fab>(() => engine.fabOf(this.state(), this.mySectionId()));
-  readonly myPath = computed(() => engine.sectionPath(this.state(), this.mySectionId()));
+  readonly session = signal<SessionView | null>(null);
+  readonly listings = signal<ListingsResponse>({ domestic: [], cross: [] });
+  readonly mine = signal<MineResponse | null>(null);
+  readonly loadError = signal<string | null>(null);
 
-  readonly activeListings = computed<ListingView[]>(() =>
-    this.state()
-      .listings.filter((l) => l.status === 'active')
-      .map((l) => this.view(l)),
-  );
+  readonly myFab = computed(() => this.session()?.fab ?? null);
+  readonly unreadCount = computed(() => this.mine()?.notices.filter((n) => !n.read).length ?? 0);
 
-  readonly myListings = computed<ListingView[]>(() =>
-    this.state()
-      .listings.filter((l) => l.sellerSectionId === this.mySectionId())
-      .sort((a, b) => order(a) - order(b) || b.createdAt.localeCompare(a.createdAt))
-      .map((l) => this.view(l)),
-  );
-
-  /** My section's most recent bid on each listing, newest first. */
-  readonly myBids = computed(() => {
-    const state = this.state();
-    const mine = state.bids.filter((b) => b.bidderSectionId === this.mySectionId());
-    const latest = new Map<string, Bid>();
-    for (const bid of mine) {
-      const seen = latest.get(bid.listingId);
-      if (!seen || bid.createdAt >= seen.createdAt) latest.set(bid.listingId, bid);
-    }
-    return [...latest.values()]
-      .filter((b) => b.status === 'active' || b.status === 'outbid')
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((bid) => {
-        const view = this.view(engine.listingById(state, bid.listingId));
-        return { bid, view, cost: this.costFor(view, bid.amount) };
-      })
-      .filter((x) => x.view.listing.status === 'active');
-  });
-
-  /** Parts my section owns that are not consumed and not already listed. */
-  readonly myListableParts = computed<Part[]>(() => {
-    const state = this.state();
-    return state.parts.filter(
-      (p) =>
-        p.ownerSectionId === this.mySectionId() &&
-        !p.consumedAt &&
-        !engine.activeListingForSerial(state, p.serial),
-    );
-  });
-
-  readonly myNotices = computed(() =>
-    this.state().notices.filter((n) => n.sectionId === this.mySectionId()),
-  );
-  readonly unreadCount = computed(() => this.myNotices().filter((n) => !n.read).length);
-
-  readonly partNumbers = computed(() =>
-    [...new Set(this.state().parts.map((p) => p.partNumber))].sort(),
-  );
-
-  view(listing: Listing): ListingView {
-    const state = this.state();
-    const part = engine.partBySerial(state, listing.serial);
-    const sellerFab = engine.fabOf(state, listing.sellerSectionId);
-    const buyerFab = this.myFab();
-    const topBid = engine.highestBid(state, listing.id);
-    const cost = (price: number) =>
-      landedCost(price, sellerFab, buyerFab, part.category, this.rates(), this.tariffs());
-    return {
-      listing,
-      part,
-      sellerFab,
-      sellerPath: engine.sectionPath(state, listing.sellerSectionId),
-      sellerDeptSection: `${engine.departmentOf(state, listing.sellerSectionId).name} › ${engine.sectionById(state, listing.sellerSectionId).name}`,
-      topBid,
-      minimumBid: listing.status === 'active' ? engine.minimumNextBid(state, listing.id) : 0,
-      buyoutCost: cost(listing.buyoutPrice),
-      topBidCost: topBid ? cost(topBid.amount) : undefined,
-    };
-  }
-
-  /** What an amount on this listing costs the signed-in section, with duty. */
-  costFor(view: ListingView, amount: number): LandedCost {
-    return landedCost(
-      amount,
-      view.sellerFab,
-      this.myFab(),
-      view.part.category,
-      this.rates(),
-      this.tariffs(),
-    );
-  }
-
-  sectionPath(sectionId: string): string {
-    return engine.sectionPath(this.state(), sectionId);
-  }
-
-  switchUser(userId: string): void {
-    const user = this.users.find((u) => u.id === userId);
-    if (user) this.currentUser.set(user);
-  }
-
-  // ------------------------------------------------------------ commands
-
-  list(input: Omit<engine.CreateListingInput, 'sellerSectionId'>): Result {
-    return this.run((s, now) =>
-      engine.createListing(s, { ...input, sellerSectionId: this.mySectionId() }, now),
-    );
-  }
-
-  bid(listingId: string, amount: number): Result {
-    return this.run((s, now) =>
-      engine.placeBid(s, { listingId, bidderSectionId: this.mySectionId(), amount }, now),
-    );
-  }
-
-  buy(listingId: string): Result {
-    return this.run((s, now) =>
-      engine.buyout(s, { listingId, buyerSectionId: this.mySectionId() }, now),
-    );
-  }
-
-  withdraw(bidId: string): Result {
-    return this.run((s, now) =>
-      engine.withdrawBid(s, { bidId, sectionId: this.mySectionId() }, now),
-    );
-  }
-
-  accept(listingId: string): Result {
-    return this.run((s, now) =>
-      engine.acceptHighestBid(s, { listingId, sectionId: this.mySectionId() }, now),
-    );
-  }
-
-  reprice(listingId: string, buyoutPrice: number, startPrice?: number): Result {
-    return this.run((s, now) =>
-      engine.updatePrices(
-        s,
-        { listingId, sectionId: this.mySectionId(), buyoutPrice, startPrice },
-        now,
-      ),
-    );
-  }
-
-  delist(listingId: string): Result {
-    return this.run((s, now) =>
-      engine.delist(s, { listingId, sectionId: this.mySectionId() }, now),
-    );
-  }
-
-  /** Stands in for the inventory system telling us a part was taken for use. */
-  consume(serial: string): Result {
-    return this.run((s, now) => engine.consumePart(s, { serial }, now));
-  }
-
-  markAllRead(): void {
-    this.state.update((s) => engine.markNoticesRead(s, this.mySectionId()));
-  }
-
-  private run(command: (state: AuctionState, now: string) => AuctionState): Result {
+  async refresh(): Promise<void> {
     try {
-      this.state.update((s) => command(s, new Date().toISOString()));
+      const [session, listings, mine] = await Promise.all([
+        firstValueFrom(this.http.get<SessionView>('/api/session')),
+        firstValueFrom(this.http.get<ListingsResponse>('/api/listings')),
+        firstValueFrom(this.http.get<MineResponse>('/api/mine')),
+      ]);
+      this.session.set(session);
+      this.listings.set(listings);
+      this.mine.set(mine);
+      this.loadError.set(null);
+      if (!this.demoUser.id()) this.demoUser.set(session.user.id);
+    } catch (err) {
+      this.loadError.set(message(err, '無法連線到本廠的拍賣場服務。'));
+    }
+  }
+
+  /** Keeps the screens current: other Sections and other databases change things too. */
+  startPolling(ms = 5000): void {
+    void this.refresh();
+    clearInterval(this.timer);
+    this.timer = setInterval(() => void this.refresh(), ms);
+  }
+
+  switchUser(id: string): void {
+    this.demoUser.set(id);
+    void this.refresh();
+  }
+
+  // ---------------------------------------------------------------- commands
+
+  createListing(req: CreateListingRequest) {
+    return this.post('/api/listings', req);
+  }
+  updateListing(id: string, req: UpdateListingRequest) {
+    return this.post(`/api/listings/${id}`, req);
+  }
+  delist(id: string) {
+    return this.post(`/api/listings/${id}/delist`);
+  }
+  bid(listingId: string, amount: number) {
+    return this.post(`/api/listings/${listingId}/bids`, { amount });
+  }
+  buyout(listingId: string) {
+    return this.post(`/api/listings/${listingId}/buyout`);
+  }
+  acceptBid(listingId: string) {
+    return this.post(`/api/listings/${listingId}/accept-bid`);
+  }
+  withdrawBid(bidId: string) {
+    return this.post(`/api/bids/${bidId}/withdraw`);
+  }
+  /** Asks our backend to send a cross-border purchase request to the seller's backend. */
+  offer(nodeId: string, listingId: string) {
+    return this.post(
+      `/api/cross/${encodeURIComponent(nodeId)}/${encodeURIComponent(listingId)}/offer`,
+    );
+  }
+  withdrawOffer(id: string) {
+    return this.post(`/api/outgoing-offers/${id}/withdraw`);
+  }
+  acceptOffer(id: string) {
+    return this.post(`/api/offers/${id}/accept`);
+  }
+  rejectOffer(id: string) {
+    return this.post(`/api/offers/${id}/reject`);
+  }
+  markAllRead() {
+    return this.post('/api/notices/read');
+  }
+  /** DEMO ONLY: stands in for the inventory system reporting that a part was used. */
+  demoConsume(serial: string) {
+    return this.post('/api/demo/consume', { serial });
+  }
+
+  private async post(path: string, body: unknown = {}): Promise<Result> {
+    try {
+      await firstValueFrom(this.http.post(path, body));
+      await this.refresh();
       return { ok: true };
     } catch (err) {
-      if (err instanceof AuctionError) return { ok: false, message: err.message };
-      throw err;
+      await this.refresh();
+      return { ok: false, message: message(err, '操作失敗，請稍後再試。') };
     }
   }
 }
 
-function order(l: Listing): number {
-  return l.status === 'active' ? 0 : 1;
+function message(err: unknown, fallback: string): string {
+  if (err instanceof HttpErrorResponse) {
+    const body = err.error as Partial<ApiError> | null;
+    if (body && typeof body.message === 'string') return body.message;
+    if (err.status === 0) return fallback;
+  }
+  return fallback;
 }

@@ -1,17 +1,27 @@
-import { Component, input } from '@angular/core';
-import { LandedCost } from '../core/money';
+import { Component, computed, input } from '@angular/core';
+import { LandedCost } from '../../../shared/money';
 import { MoneyPipe } from './format';
 
-/** A price in the seller's currency, plus what it costs the viewer once converted and duty is added. */
+/** A cross-border price in the seller's currency, plus what it costs the viewer with estimated duty. */
 @Component({
   selector: 'app-landed-cost',
   imports: [MoneyPipe],
   template: `
-    <span [class.strong]="strong()">{{ cost().price | money: cost().priceCurrency }}</span>
-    @if (cost().crossBorder) {
-      <span class="sub">含關稅約 {{ cost().total | money: cost().buyerCurrency }}</span>
-    } @else if (showDomestic()) {
-      <span class="sub">同國，無關稅</span>
+    <span class="nowrap" [class.strong]="strong()">{{
+      cost().price | money: cost().priceCurrency
+    }}</span>
+    @if (converted()) {
+      <span class="sub">
+        @if (cost().rate > 0) {
+          含關稅約
+        } @else {
+          約
+        }
+        {{ cost().total | money: cost().buyerCurrency }}
+      </span>
+    }
+    @if (cost().rate === 0) {
+      <span class="sub">不加關稅</span>
     }
   `,
   styles: `
@@ -28,5 +38,7 @@ import { MoneyPipe } from './format';
 export class LandedCostComponent {
   readonly cost = input.required<LandedCost>();
   readonly strong = input(false);
-  readonly showDomestic = input(false);
+  protected readonly converted = computed(
+    () => this.cost().priceCurrency !== this.cost().buyerCurrency || this.cost().rate > 0,
+  );
 }

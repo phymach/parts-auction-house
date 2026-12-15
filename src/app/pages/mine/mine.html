@@ -4,224 +4,366 @@
       <div class="alert" [class.ok]="m.ok" [class.error]="!m.ok" role="status">{{ m.text }}</div>
     }
 
-    <h2>{{ store.mySection().name }}上架的零件</h2>
-    <div class="table-box">
-      <table class="t">
-        <thead>
-          <tr>
-            <th scope="col" style="width: 24%">零件</th>
-            <th scope="col" style="width: 13%">料號</th>
-            <th scope="col" class="right" style="width: 18%">最高出價</th>
-            <th scope="col" class="right" style="width: 15%">直購價</th>
-            <th scope="col" style="width: 30%">狀態與操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (v of store.myListings(); track v.listing.id) {
-            <tr [class.closed]="v.listing.status !== 'active'">
-              <th scope="row">
-                {{ v.part.name }}<span class="sub">編號 {{ v.part.serial }}</span>
-              </th>
-              <td class="nowrap">{{ v.part.partNumber }}</td>
-              <td class="right">
-                @if (v.listing.status === 'sold') {
-                  {{ v.listing.finalPrice | money: v.listing.currency }}
-                  <span class="sub">賣給 {{ store.sectionPath(v.listing.buyerSectionId!) }}</span>
-                } @else if (v.topBid) {
-                  {{ v.topBid.amount | money: v.listing.currency }}
-                  <span class="sub">{{ store.sectionPath(v.topBid.bidderSectionId) }}</span>
-                } @else {
-                  <span class="muted">尚無出價</span>
-                }
-              </td>
-              <td class="right">{{ v.listing.buyoutPrice | money: v.listing.currency }}</td>
-              <td>
-                @if (v.listing.status === 'active') {
-                  @if (editing()?.id === v.listing.id && editing()?.mode === 'reprice') {
+    @if (mine(); as d) {
+      <div class="row" style="align-items: baseline">
+        <h2>待決定的跨國購買請求</h2>
+        @if (d.incomingOffers.length) {
+          <span class="badge">{{ d.incomingOffers.length }}</span>
+        }
+      </div>
+      <div class="table-box">
+        <table class="t">
+          <thead>
+            <tr>
+              <th scope="col" style="width: 24%">零件</th>
+              <th scope="col" style="width: 28%">提出的 Section</th>
+              <th scope="col" class="right" style="width: 20%">折舊價</th>
+              <th scope="col" style="width: 28%">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (o of d.incomingOffers; track o.id) {
+              <tr>
+                <th scope="row">
+                  {{ o.name }}<span class="sub">{{ o.serial }}・{{ o.createdAt | when }}</span>
+                </th>
+                <td>{{ o.buyerLabel }}</td>
+                <td class="right">
+                  <b class="nowrap">{{ o.price | money: o.currency }}</b>
+                  <span class="sub">
+                    @if (o.topBidAmount !== null) {
+                      國內最高出價 {{ o.topBidAmount | money: o.currency }}
+                    } @else {
+                      國內尚無出價
+                    }
+                  </span>
+                </td>
+                <td>
+                  <div class="row" style="gap: 6px">
+                    <button
+                      type="button"
+                      class="btn primary"
+                      [disabled]="busy()"
+                      (click)="acceptOffer(o.id)"
+                    >
+                      接受
+                    </button>
+                    <button
+                      type="button"
+                      class="btn"
+                      [disabled]="busy()"
+                      (click)="rejectOffer(o.id)"
+                    >
+                      拒絕
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4" class="muted">目前沒有待決定的跨國購買請求。</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin: 0">
+        接受其中一筆後，同一件零件的其他跨國請求和國內出價都會自動取消並通知對方。
+      </p>
+
+      <h2 style="margin-top: 12px">{{ sectionName() }}上架的零件</h2>
+      <div class="table-box">
+        <table class="t">
+          <thead>
+            <tr>
+              <th scope="col" style="width: 22%">零件</th>
+              <th scope="col" class="right" style="width: 17%">國內最高出價</th>
+              <th scope="col" class="right" style="width: 14%">直購價</th>
+              <th scope="col" style="width: 20%">跨國</th>
+              <th scope="col" style="width: 27%">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of d.listings; track l.id) {
+              <tr [class.closed]="l.status !== 'active'">
+                <th scope="row">
+                  {{ l.name }}<span class="sub">{{ l.serial }}・{{ l.partNumber }}</span>
+                </th>
+                <td class="right">
+                  @if (l.status === 'sold') {
+                    <span class="nowrap">{{ l.finalPrice | money: l.currency }}</span>
+                    <span class="sub">賣給 {{ l.buyerLabel }}</span>
+                  } @else if (l.topBid) {
+                    <span class="nowrap">{{ l.topBid.amount | money: l.currency }}</span>
+                    <span class="sub">{{ l.topBid.bidderLabel }}</span>
+                  } @else {
+                    <span class="muted">尚無出價</span>
+                  }
+                </td>
+                <td class="right nowrap">{{ l.buyoutPrice | money: l.currency }}</td>
+                <td>
+                  @if (l.status !== 'active') {
+                    <span class="muted">—</span>
+                  } @else if (l.floorPrice === null) {
+                    <span class="chip plain">不開放</span>
+                  } @else if (l.crossVisible) {
+                    <span class="chip good">看得到</span>
+                    <span class="sub"
+                      >折舊值 {{ l.crossPrice | money: l.currency }}・最低
+                      {{ l.floorPrice | money: l.currency }}</span
+                    >
+                    @if (l.pendingOffers) {
+                      <span class="sub">{{ l.pendingOffers }} 筆購買請求待決定</span>
+                    }
+                  } @else {
+                    <span class="chip warn">已對跨國隱藏</span>
+                    <span class="sub"
+                      >折舊值 {{ l.crossPrice | money: l.currency }}・最低
+                      {{ l.floorPrice | money: l.currency }}</span
+                    >
+                  }
+                </td>
+                <td>
+                  @if (l.status === 'active') {
+                    @if (editing()?.id === l.id && editing()?.mode === 'reprice') {
+                      <div class="stack">
+                        <label [for]="'rp-' + l.id">直購價（{{ symbol[l.currency] }}）</label>
+                        <input
+                          [id]="'rp-' + l.id"
+                          type="text"
+                          inputmode="decimal"
+                          [value]="amountText()"
+                          (input)="amountText.set(value($event))"
+                        />
+                        <label [for]="'rs-' + l.id">起標價（可不填）</label>
+                        <input
+                          [id]="'rs-' + l.id"
+                          type="text"
+                          inputmode="decimal"
+                          [value]="startText()"
+                          (input)="startText.set(value($event))"
+                        />
+                        <label [for]="'rf-' + l.id">跨國最低可接受價格（不填＝不開放）</label>
+                        <input
+                          [id]="'rf-' + l.id"
+                          type="text"
+                          inputmode="decimal"
+                          [value]="floorText()"
+                          (input)="floorText.set(value($event))"
+                        />
+                        <div class="row">
+                          <button
+                            type="button"
+                            class="btn primary"
+                            [disabled]="busy()"
+                            (click)="saveEdit()"
+                          >
+                            儲存
+                          </button>
+                          <button type="button" class="btn" (click)="cancelEdit()">取消</button>
+                        </div>
+                      </div>
+                    } @else {
+                      <div class="row" style="gap: 6px">
+                        @if (l.topBid) {
+                          <button
+                            type="button"
+                            class="btn primary"
+                            [disabled]="busy()"
+                            (click)="acceptBid(l.id)"
+                          >
+                            接受出價
+                          </button>
+                        }
+                        <button type="button" class="btn" (click)="startReprice(l)">改價</button>
+                        <button
+                          type="button"
+                          class="btn"
+                          [disabled]="busy()"
+                          (click)="delist(l.id)"
+                        >
+                          下架
+                        </button>
+                        <button
+                          type="button"
+                          class="btn"
+                          title="示範用：模擬庫存系統回報這個零件被領用"
+                          [disabled]="busy()"
+                          (click)="consume(l.serial)"
+                        >
+                          模擬領用
+                        </button>
+                      </div>
+                    }
+                  } @else {
+                    <span [class]="'chip ' + statusLabel[l.status].tone">{{
+                      statusLabel[l.status].text
+                    }}</span>
+                    @if (l.closedAt) {
+                      <span class="sub">{{ l.closedAt | when }}</span>
+                    }
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5" class="muted">還沒有上架任何零件。</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <h2 style="margin-top: 12px">我們的出價與購買請求</h2>
+      <div class="table-box">
+        <table class="t">
+          <thead>
+            <tr>
+              <th scope="col" style="width: 21%">零件</th>
+              <th scope="col" style="width: 23%">賣方 Section</th>
+              <th scope="col" style="width: 12%">方式</th>
+              <th scope="col" class="right" style="width: 17%">我們的價格</th>
+              <th scope="col" style="width: 13%">狀態</th>
+              <th scope="col" style="width: 14%">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (b of d.bids; track b.id) {
+              <tr>
+                <th scope="row">
+                  {{ b.name }}<span class="sub">{{ b.serial }}</span>
+                </th>
+                <td>{{ b.sellerLabel }}</td>
+                <td>國內競標</td>
+                <td class="right nowrap">{{ b.amount | money: b.currency }}</td>
+                <td>
+                  @if (b.status === 'active') {
+                    <span class="chip good">最高出價</span>
+                  } @else {
+                    <span class="chip bad">已被超過</span>
+                    <span class="sub">目前 {{ b.topAmount | money: b.currency }}</span>
+                  }
+                </td>
+                <td>
+                  @if (editing()?.id === b.listingId && editing()?.mode === 'raise') {
                     <div class="stack">
-                      <label [for]="'rp-' + v.listing.id"
-                        >直購價（{{ symbol[v.listing.currency] }}）</label
+                      <label [for]="'raise-' + b.id"
+                        >新出價（至少 {{ b.minimumBid | money: b.currency }}）</label
                       >
                       <input
-                        [id]="'rp-' + v.listing.id"
+                        [id]="'raise-' + b.id"
                         type="text"
                         inputmode="decimal"
                         [value]="amountText()"
                         (input)="amountText.set(value($event))"
                       />
-                      <label [for]="'rs-' + v.listing.id">起標價（可不填）</label>
-                      <input
-                        [id]="'rs-' + v.listing.id"
-                        type="text"
-                        inputmode="decimal"
-                        [value]="startText()"
-                        (input)="startText.set(value($event))"
-                      />
                       <div class="row">
-                        <button type="button" class="btn primary" (click)="saveEdit()">儲存</button>
+                        <button
+                          type="button"
+                          class="btn primary"
+                          [disabled]="busy()"
+                          (click)="saveEdit()"
+                        >
+                          出價
+                        </button>
                         <button type="button" class="btn" (click)="cancelEdit()">取消</button>
                       </div>
                     </div>
-                  } @else {
-                    <div class="row" style="gap: 6px">
-                      @if (v.topBid) {
-                        <button type="button" class="btn primary" (click)="accept(v.listing.id)">
-                          接受出價
-                        </button>
-                      }
-                      <button
-                        type="button"
-                        class="btn"
-                        (click)="
-                          startEdit(
-                            v.listing.id,
-                            'reprice',
-                            v.listing.buyoutPrice,
-                            v.listing.startPrice
-                          )
-                        "
-                      >
-                        改價
-                      </button>
-                      <button type="button" class="btn" (click)="delist(v.listing.id)">下架</button>
-                      <button
-                        type="button"
-                        class="btn"
-                        title="模擬庫存系統回報這個零件被領用"
-                        (click)="consume(v.part.serial)"
-                      >
-                        模擬領用
-                      </button>
-                    </div>
-                  }
-                } @else {
-                  <span [class]="'chip ' + statusLabel[v.listing.status].tone">{{
-                    statusLabel[v.listing.status].text
-                  }}</span>
-                  @if (v.listing.closedAt) {
-                    <span class="sub">{{ v.listing.closedAt | when }}</span>
-                  }
-                }
-              </td>
-            </tr>
-          } @empty {
-            <tr>
-              <td colspan="5" class="muted">還沒有上架任何零件。</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-
-    <h2 style="margin-top: 16px">{{ store.mySection().name }}出價中的零件</h2>
-    <div class="table-box">
-      <table class="t">
-        <thead>
-          <tr>
-            <th scope="col" style="width: 22%">零件</th>
-            <th scope="col" style="width: 13%">料號</th>
-            <th scope="col" style="width: 19%">賣方 Section</th>
-            <th scope="col" class="right" style="width: 18%">我們的出價</th>
-            <th scope="col" style="width: 11%">狀態</th>
-            <th scope="col" style="width: 17%">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (x of store.myBids(); track x.bid.id) {
-            <tr>
-              <th scope="row">
-                {{ x.view.part.name }}<span class="sub">編號 {{ x.view.part.serial }}</span>
-              </th>
-              <td class="nowrap">{{ x.view.part.partNumber }}</td>
-              <td>
-                {{ x.view.sellerFab.name }}<span class="sub">{{ x.view.sellerDeptSection }}</span>
-              </td>
-              <td class="right">
-                <app-landed-cost [cost]="x.cost" />
-              </td>
-              <td>
-                @if (x.bid.status === 'active') {
-                  <span class="chip good">最高出價</span>
-                } @else {
-                  <span class="chip bad">已被超過</span>
-                  <span class="sub"
-                    >目前 {{ x.view.topBid?.amount | money: x.view.listing.currency }}</span
-                  >
-                }
-              </td>
-              <td>
-                @if (editing()?.id === x.view.listing.id && editing()?.mode === 'raise') {
-                  <div class="stack">
-                    <label [for]="'raise-' + x.bid.id"
-                      >新出價（至少
-                      {{ x.view.minimumBid | money: x.view.listing.currency }}）</label
+                  } @else if (b.status === 'active') {
+                    <button
+                      type="button"
+                      class="btn"
+                      [disabled]="busy()"
+                      (click)="withdrawBid(b.id)"
                     >
-                    <input
-                      [id]="'raise-' + x.bid.id"
-                      type="text"
-                      inputmode="decimal"
-                      [value]="amountText()"
-                      (input)="amountText.set(value($event))"
-                    />
-                    <div class="row">
-                      <button type="button" class="btn primary" (click)="saveEdit()">出價</button>
-                      <button type="button" class="btn" (click)="cancelEdit()">取消</button>
-                    </div>
-                  </div>
-                } @else if (x.bid.status === 'active') {
-                  <button type="button" class="btn" (click)="withdraw(x.bid.id)">撤回出價</button>
-                } @else {
-                  <button
-                    type="button"
-                    class="btn primary"
-                    (click)="startEdit(x.view.listing.id, 'raise', x.view.minimumBid)"
-                  >
-                    加價
-                  </button>
-                }
-              </td>
-            </tr>
-          } @empty {
-            <tr>
-              <td colspan="6" class="muted">目前沒有出價中的零件。</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-    <p class="small muted" style="margin: 0">
-      零件被領用時，系統會自動下架並取消所有出價。「模擬領用」用來示範庫存系統回報領用的情況。
-    </p>
+                      撤回
+                    </button>
+                  } @else {
+                    <button
+                      type="button"
+                      class="btn primary"
+                      (click)="startRaise(b.listingId, b.minimumBid)"
+                    >
+                      加價
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+            @for (o of d.outgoingOffers; track o.id) {
+              <tr [class.closed]="o.status !== 'pending' && o.status !== 'sending'">
+                <th scope="row">
+                  {{ o.name }}<span class="sub">{{ o.serial }}</span>
+                </th>
+                <td>{{ o.sellerLabel }}</td>
+                <td>跨國購買請求</td>
+                <td class="right"><app-landed-cost [cost]="o.cost" /></td>
+                <td>
+                  <span [class]="'chip ' + offerLabel[o.status].tone">{{
+                    offerLabel[o.status].text
+                  }}</span>
+                  @if (o.reason) {
+                    <span class="sub">{{ o.reason }}</span>
+                  }
+                </td>
+                <td>
+                  @if (o.status === 'pending' || o.status === 'sending') {
+                    <button
+                      type="button"
+                      class="btn"
+                      [disabled]="busy()"
+                      (click)="withdrawOffer(o.id)"
+                    >
+                      撤回
+                    </button>
+                  } @else {
+                    <span class="muted">—</span>
+                  }
+                </td>
+              </tr>
+            }
+            @if (!d.bids.length && !d.outgoingOffers.length) {
+              <tr>
+                <td colspan="6" class="muted">目前沒有出價或購買請求。</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin: 0">
+        「模擬領用」用來示範庫存系統回報零件被領用；正式上線時由庫存系統直接通知本節點的 backend。
+      </p>
+    }
   </main>
 
-  <section id="notices" class="panel" style="max-width: 420px; gap: 10px" aria-label="通知">
-    <div class="between" style="align-items: center">
-      <h2>通知</h2>
-      <button
-        type="button"
-        class="btn"
-        [disabled]="store.unreadCount() === 0"
-        (click)="store.markAllRead()"
-      >
-        全部標為已讀
-      </button>
-    </div>
-    @for (n of store.myNotices(); track n.id) {
-      <div class="notice" [class.unread]="!n.read">
-        <div class="between">
-          @if (n.read) {
-            <span>{{ n.title }}</span>
-          } @else {
-            <b>{{ n.title }}</b>
-          }
-          <span class="small" style="white-space: nowrap; color: var(--muted)">{{
-            n.createdAt | when
-          }}</span>
-        </div>
-        <div class="body">{{ n.body }}</div>
+  @if (mine(); as d) {
+    <section id="notices" class="panel" style="max-width: 400px; gap: 10px" aria-label="通知">
+      <div class="between" style="align-items: center">
+        <h2>通知</h2>
+        <button
+          type="button"
+          class="btn"
+          [disabled]="store.unreadCount() === 0"
+          (click)="store.markAllRead()"
+        >
+          全部標為已讀
+        </button>
       </div>
-    } @empty {
-      <span class="small muted">目前沒有通知。</span>
-    }
-  </section>
+      @for (n of d.notices; track n.id) {
+        <div class="notice" [class.unread]="!n.read">
+          <div class="between">
+            @if (n.read) {
+              <span>{{ n.title }}</span>
+            } @else {
+              <b>{{ n.title }}</b>
+            }
+            <span class="small muted nowrap">{{ n.createdAt | when }}</span>
+          </div>
+          <div class="body">{{ n.body }}</div>
+        </div>
+      } @empty {
+        <span class="small muted">目前沒有通知。</span>
+      }
+    </section>
+  }
 </div>
